@@ -1,92 +1,244 @@
-# CrossBorderSettlement + Mock Off-Chain Oracle (XWeave-style Demo)
+# 📘 Cross-Border Settlement Prototype  
+### *On-Chain Escrow + Off-Chain Fiat Oracle*
 
-This is a minimal Foundry project that implements:
+This project demonstrates a **full cross-border settlement pipeline**:
 
-- `CrossBorderSettlement.sol`: escrow-based settlement contract for stablecoin-backed cross-border payments.
-- Foundry tests demonstrating:
-  - Happy path (initiate → complete).
-  - Refund before expiry.
-  - Refund after expiry by anyone.
-  - Pause behavior.
-- A simple **off-chain mock oracle service** (Node.js + ethers) that:
-  - Listens to `PaymentInitiated` events.
-  - Simulates an off-chain fiat payout.
-  - Calls `markCompleted` on-chain automatically.
+- 🟦 **On-chain stablecoin escrow (ERC-20)**  
+- 🟩 **Off-chain fiat payout simulation (Node.js + ethers.js)**  
+- 🔗 **Event-driven orchestration**  
+- 🔒 **Oracle-based settlement authorisation**  
+- ⏳ **TTL + refund safety logic**  
+- 🧪 **Foundry tests**  
+- ⚙️ **Forge automation scripts**  
+- 🚀 **End-to-end local demo** (Anvil + Foundry + Node)
 
-## Prerequisites
+This prototype mirrors the architecture of real-world payment system where:
 
-- Node.js (>= 18)
-- Foundry (`forge`, `anvil`): https://book.getfoundry.sh/
-- Git (to install OpenZeppelin contracts)
+> Stablecoin flows settle **on-chain**, and fiat transfers occur **off-chain**, coordinated by a backend oracle.
 
-## Setup
+---
 
-```bash
-# In project root
-forge install OpenZeppelin/openzeppelin-contracts
+# 🏗️ System Architecture Overview
 
-# Run tests
-forge test
+```
+                     ┌───────────────────────────────────────────┐
+                     │               User / Client                │
+                     │     (Fintech, Wallet, App, Merchant)       │
+                     └───────────────────────────────────────────┘
+                                      │
+                                      ▼
+                     ┌───────────────────────────────────────────┐
+                     │      CrossBorderSettlement.sol (L1/L2)     │
+                     │   - Escrows stablecoins                     │
+                     │   - Emits PaymentInitiated                  │
+                     │   - Oracle releases funds to payoutAgent    │
+                     │   - Refunds on TTL expiry                   │
+                     └───────────────────────────────────────────┘
+                                      │ (event)
+                                      ▼
+                   ┌──────────────────────────────────────────────┐
+                   │    Off-Chain Oracle (Node.js + Ethers.js)     │
+                   │    - Listens for PaymentInitiated             │
+                   │    - Simulates fiat payout                    │
+                   │    - markCompleted(paymentId, ref) on-chain   │
+                   └──────────────────────────────────────────────┘
+                                      │ (transaction)
+                                      ▼
+                     ┌───────────────────────────────────────────┐
+                     │      Liquidity Provider / Payout Agent     │
+                     │   Receives tokens after oracle settlement  │
+                     └───────────────────────────────────────────┘
 ```
 
-## Contract: CrossBorderSettlement
+---
 
-Source: `src/CrossBorderSettlement.sol`  
-Key features:
+# 🔄 End-to-End Payment Lifecycle (Sequence Diagram)
 
-- Escrows ERC20 stablecoins for a payment.
-- `initiatePayment` locks funds with TTL (time-to-live).
-- `markCompleted` (oracle only) releases funds to payout agent after fiat payout.
-- `refund` returns funds to sender if:
-  - Sender/Oracle calls it, or
-  - TTL expires and anyone calls it.
-- Roles:
-  - `DEFAULT_ADMIN_ROLE`: admin/governance.
-  - `ORACLE_ROLE`: off-chain service / backend.
-  - `PAUSER_ROLE`: can pause new payments.
+## **Happy Path – Successful Payment**
 
-## Off-chain mock oracle
+```
+User                Settlement Contract        Off-Chain Oracle              Payout Agent
+ |                         |                            |                          |
+ |-- initiatePayment() --> |                            |                          |
+ |                         |-- emit PaymentInitiated -->|                          |
+ |                         |                            |-- simulate payout -->    |
+ |                         |                            |                          |
+ |                         |                            |-- markCompleted() -----> |
+ |                         |-- transfer to payoutAgent -------------------------------->|
+ |                         |                            |                          |
+```
 
-Source: `offchain/mock_oracle.js`
+---
 
-This script:
+# ⏳ Refund Flow (TTL Expiration)
 
-- Connects to an RPC endpoint (Anvil, local node, or testnet).
-- Connects as an `ORACLE_ROLE` signer.
-- Subscribes to `PaymentInitiated` events.
-- For each new payment:
-  - Logs the event.
-  - Simulates an off-chain payout (mock).
-  - Calls `markCompleted(paymentId, offchainRef)` on the contract.
+```
+Anyone (after TTL)        Settlement Contract
+          |                         |
+          |--- refund(paymentId) -->|
+          |                         |
+          |<-- funds returned ------|
+```
 
-### Off-chain setup
+Refund allowed if:
 
-```bash
+- sender calls refund anytime before completion  
+- oracle calls refund  
+- **any address** can refund **after TTL expiry**
+
+---
+
+# 🧱 Components
+
+## 🟦 1. CrossBorderSettlement.sol (on-chain)
+
+Core responsibilities:
+
+- Escrow stablecoins  
+- Maintain payment struct (sender, token, amount, corridor, payoutAgent, TTL, status)  
+- Emit events  
+- Release tokens to payout agent only on oracle confirmation  
+- Allow refunds safely  
+- Enforce role-based access control  
+- Prevent re-entrancy  
+- Pause the system when needed  
+
+### Key Functions
+
+```
+initiatePayment()  // user → escrow
+markCompleted()    // oracle → payout agent
+refund()           // sender/oracle/anyone after TTL
+pause()
+unpause()
+```
+
+State machine:
+
+```
+Initiated → Completed
+Initiated → Refunded
+(No backwards transitions allowed)
+```
+
+---
+
+## 🟩 2. Off-Chain Oracle (Node.js)
+
+Imitates a real fiat payments backend:
+
+- Connects to RPC (Anvil, local node, testnet)
+- Subscribes to PaymentInitiated events
+- Simulates fiat payout with a mock delay
+- Calls markCompleted(paymentId, offchainRef)
+
+---
+
+## 🧪 3. Foundry Tests
+
+- escrow correctness  
+- status machine  
+- TTL-based expiries  
+- refund controls  
+- oracle-only settlement  
+- pausing  
+
+---
+
+## ⚙️ 4. Forge Scripts (Automation)
+
+### Deploy.s.sol
+Deploys MockERC20 + settlement contract.
+
+### InitiatePayment.s.sol
+Mints → approves → initiates a payment → triggers oracle.
+
+---
+
+# 🚀 Full Demo (Local E2E Flow)
+
+## 1️⃣ Start Anvil
+
+```
+anvil
+```
+
+## 2️⃣ Deploy contracts
+
+```
+forge script script/Deploy.s.sol:Deploy --rpc-url http://127.0.0.1:8545 --broadcast
+```
+
+## 3️⃣ Start Oracle
+
+```
 cd offchain
-npm install
+npm start
 ```
 
-Create `.env`:
+## 4️⃣ Initiate a Payment
 
-```bash
-RPC_URL=http://127.0.0.1:8545
-PRIVATE_KEY=0x... # oracle signer private key
-CONTRACT_ADDRESS=0x... # deployed CrossBorderSettlement
+```
+forge script script/InitiatePayment.s.sol:InitiatePayment --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-Then:
+Oracle output:
 
-```bash
-node mock_oracle.js
+```
+New PaymentInitiated event:
+Simulating off-chain fiat payout...
+markCompleted tx sent: 0x...
+Payment completed on-chain for paymentId: 0
 ```
 
-Whenever you call `initiatePayment` on the contract, the mock oracle will:
+---
 
-1. See the event on-chain.
-2. "Simulate" an off-chain fiat payout.
-3. Call `markCompleted` automatically.
+# 📊 Payment State Machine Diagram
 
-You can drive it by:
+```
+          ┌──────────────┐
+          │  Initiated    │
+          └──────────────┘
+           /                      /              markCompleted         refund()
+ (oracle)       (sender/oracle/anyone after TTL)
+        |              |
+        ▼              ▼
+┌──────────────┐   ┌──────────────┐
+│  Completed   │   │   Refunded   │
+└──────────────┘   └──────────────┘
+```
 
-- Using `forge script` to deploy and initiate payments, or
-- Using any wallet / script to call `initiatePayment` directly.
+---
+
+# 🔐 Security Properties
+
+- oracle-gated settlement  
+- refund safety  
+- TTL liveness guarantee  
+- replay protection  
+- role-based access control  
+- non-reentrancy  
+- pause protection  
+
+---
+
+# 🌍 Mapping to Real World Example Architecture
+
+| This Demo | Real Wordl |
+|-----------|--------------|
+| Escrow contract | Cross-chain stablecoin settlement |
+| Oracle service | Payment orchestration backend |
+| Mock payout | Bank/PSP real payout |
+| markCompleted | Confirming off-chain fiat leg |
+| TTL refund | Fail-safes for async rails |
+
+---
+
+# 🧩 Extensions Available
+
+- corridor limits  
+- liquidity-provider registry  
+- real stablecoin support  
+- docker compose full stack  
+- frontend dashboard  
+
