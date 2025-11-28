@@ -1,0 +1,13 @@
+{
+  "name": "xweave-mock-oracle",
+  "version": "1.0.0",
+  "description": "Mock off-chain oracle for CrossBorderSettlement demo",
+  "main": "mock_oracle.js",
+  "scripts": {
+    "start": "node mock_oracle.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.0",
+    "ethers": "^6.13.0"
+  }
+}
