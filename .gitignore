@@ -1,0 +1,20 @@
+# Node / PNPM
+node_modules/
+.pnpm-store/
+.pnpm-debug.log
+*.log
+
+# Build outputs
+dist/
+.cache/
+.temp/
+
+# Env & config
+.env
+.env.*
+.DS_Store
+broadcast
+cache
+lib
+out
+.gitmodules
